@@ -7,8 +7,8 @@ const base = () => ({ id:crypto.randomUUID(), createdAt:now(), updatedAt:now(), 
 export async function loadDemoData() {
   const stamp = now();
   const receptions: Reception[] = [
-    { ...base(), reference:'DEMO-REC-2408', vehicle:'TEST-001', expectedPallets:4, notes:'Descarga ficticia de formación', status:'descarga' },
-    { ...base(), reference:'DEMO-REC-2308', vehicle:'TEST-002', expectedPallets:3, notes:'Datos simulados', status:'completada' },
+    { ...base(), reference:'DEMO-REC-2408', vehicle:'TEST-001', receivedAt:'2026-08-24', expectedPallets:4, notes:'Descarga ficticia de formación', status:'descarga' },
+    { ...base(), reference:'DEMO-REC-2308', vehicle:'TEST-002', receivedAt:'2026-08-23', expectedPallets:3, notes:'Datos simulados', status:'completada' },
   ];
   const locations: Location[] = ['A-01-01-01','A-01-01-02','A-01-02-01','B-02-01-01','B-02-01-02','C-01-01-01'].map((code,index) => {
     const [zone,aisle,module,slot] = code.split('-');
@@ -17,13 +17,13 @@ export async function loadDemoData() {
   const pallets: Pallet[] = Array.from({length:6},(_,index) => ({
     ...base(), code:`PAL-DEMO-${String(index+1).padStart(3,'0')}`, number:index+1,
     receptionId:receptions[index < 4 ? 0 : 1].id, status:index < 3 ? 'ubicado': index < 5 ? 'escaneado':'pendiente',
-    article:index % 2 ? 'ART-204-B' : 'ART-108-A', parcels:index === 5 ? 0 : 4+index, units:index === 5 ? 0 : (4+index)*12,
+    article:index % 2 ? '841780162002' : '841780162001', mocacota:index % 2 ? '841780162002' : '841780162001', color:index%2 ? 'MARFIL':'GRAFITO', size:index%3===0?'M':'L', parcels:index === 5 ? 0 : 4+index, units:index === 5 ? 0 : (4+index)*12,
     tone:index%2 ? 'Marfil':'Grafito', notes:'Palé ficticio', operator:'Operario demo',
     locationId:index < 3 ? locations[index].id:undefined, locatedAt:index < 3 ? stamp:undefined,
   }));
   const parcels: Parcel[] = pallets.flatMap((pallet) => Array.from({length:pallet.parcels},(_,index) => ({
     ...base(), code:`BLT-${pallet.code.slice(-3)}-${String(index+1).padStart(3,'0')}`, palletId:pallet.id,
-    article:pallet.article, units:12, operator:'Operario demo', anomalous:false,
+    article:pallet.article, mocacota:pallet.mocacota, color:pallet.color, size:pallet.size, units:12, operator:'Operario demo', anomalous:false,
   })));
   const movements: Movement[] = pallets.map((pallet) => ({
     ...base(), palletId:pallet.id, type:pallet.locationId?'ubicacion':'creacion', toLocationId:pallet.locationId,

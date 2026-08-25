@@ -7,12 +7,16 @@ PWA responsive para gestionar recepciones, palés, bultos, ubicaciones, movimien
 ## Funciones
 
 - Panel operativo con indicadores y accesos rápidos.
-- Recepciones con creación automática de palés y cierre controlado.
-- Escaneo por lector-teclado, entrada manual o captura de cámara.
-- Prevención de duplicados, validación y confirmación de anomalías.
+- Recepciones con fecha, matrícula, creación automática de palés y etiquetas `P1…Pn`.
+- Etiquetas QR para rollo de 100 × 64 mm o A4, con selección de rango e impresión al 100 %.
+- Escaneo en directo mediante la cámara trasera, lector-teclado o entrada manual para QR, cajas y ubicaciones.
+- Extracción configurable de mocacota y unidades desde el código de barras; total automático por palé.
+- Patrón de caja aprendido del primer bulto, prevención de duplicados y confirmación de anomalías.
 - Maestro de ubicaciones y flujo guiado palé → hueco.
 - Extracciones completas o parciales e histórico inalterable.
-- Inventario filtrable, etiquetas QR, CSV, Excel y copias JSON.
+- Inventario filtrable por mocacota, artículo, color y talla, y cálculo de los palés necesarios para cubrir unidades.
+- Histórico camión → palé → caja, filtros por fechas y descarga del resultado filtrado.
+- CSV, Excel y copias JSON.
 - Funcionamiento offline con IndexedDB, cola idempotente y sincronización posterior.
 - Inicio de sesión seguro y perfiles con roles `operario`, `coordinador` y `manager`.
 - Panel de manager para crear perfiles, bloquear usuarios y asignar permisos por función.

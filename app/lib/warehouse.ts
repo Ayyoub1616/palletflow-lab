@@ -9,7 +9,7 @@ function operation(entityType:EntityType, entity:BaseEntity):PendingOperation {
   return { id:crypto.randomUUID(), entityId:entity.id, entityType, action:'upsert', data:record(entity), version:entity.version, deviceId:deviceId(), createdAt:iso(), attempts:0 };
 }
 
-export async function createReception(input:{reference:string;vehicle?:string;expectedPallets:number;notes:string},operator:string) {
+export async function createReception(input:{reference:string;vehicle?:string;receivedAt:string;expectedPallets:number;notes:string},operator:string) {
   const clean = receptionInputSchema.parse(input);
   const now = iso();
   const reception:Reception = { id:crypto.randomUUID(),createdAt:now,updatedAt:now,deletedAt:null,version:1,...clean,status:'descarga' };
@@ -25,18 +25,25 @@ export async function createReception(input:{reference:string;vehicle?:string;ex
   return reception;
 }
 
-export async function scanParcel(input:{palletId:string;code:string;article:string;units:number;operator:string;acceptAnomaly?:boolean}) {
+export async function scanParcel(input:{palletId:string;code:string;article:string;mocacota?:string;color?:string;size?:string;units:number;operator:string;acceptAnomaly?:boolean}) {
   const clean = scanInputSchema.parse(input);
   const duplicate = await db.parcels.where('code').equalsIgnoreCase(clean.code).first();
   if (duplicate && !duplicate.voidedAt) throw new Error(`El bulto ${clean.code} ya está registrado.`);
   const pallet = await db.pallets.get(input.palletId);
   if (!pallet) throw new Error('No se encuentra el palé seleccionado.');
   if (pallet.status === 'extraido') throw new Error('El palé ya está extraído y no admite lecturas.');
-  const anomalous = Boolean(pallet.article && pallet.article !== clean.article);
-  if (anomalous && !input.acceptAnomaly) throw new Error('ANOMALY:El artículo no coincide con las lecturas anteriores.');
+  const receptionPalletIds=await db.pallets.where('receptionId').equals(pallet.receptionId).primaryKeys();
+  const firstParcel=await db.parcels.where('palletId').anyOf(receptionPalletIds).first();
+  const patternMismatch=Boolean(firstParcel&&(firstParcel.code.length!==clean.code.length||/^\d+$/.test(firstParcel.code)!==/^\d+$/.test(clean.code)));
+  const articleMismatch=Boolean(pallet.article && pallet.article !== clean.article);
+  const anomalous=patternMismatch||articleMismatch;
+  if (anomalous && !input.acceptAnomaly) {
+    const reason=patternMismatch?`El primer código del camión tiene ${firstParcel?.code.length} caracteres y ${/^\d+$/.test(firstParcel?.code||'')?'sólo números':'letras o símbolos'}; esta lectura no sigue ese patrón.`:'La mocacota no coincide con las cajas anteriores de este palé.';
+    throw new Error(`ANOMALY:${reason}`);
+  }
   const now = iso();
-  const parcel:Parcel = { id:crypto.randomUUID(),createdAt:now,updatedAt:now,deletedAt:null,version:1,code:clean.code,palletId:pallet.id,article:clean.article,units:clean.units,operator:input.operator,anomalous };
-  const updated:Pallet = { ...pallet,article:pallet.article||clean.article,parcels:pallet.parcels+1,units:pallet.units+clean.units,status:pallet.status==='pendiente'?'escaneado':pallet.status,operator:input.operator,updatedAt:now,version:pallet.version+1 };
+  const parcel:Parcel = { id:crypto.randomUUID(),createdAt:now,updatedAt:now,deletedAt:null,version:1,code:clean.code,palletId:pallet.id,article:clean.article,mocacota:clean.mocacota,color:clean.color,size:clean.size,units:clean.units,operator:input.operator,anomalous };
+  const updated:Pallet = { ...pallet,article:pallet.article||clean.article,mocacota:pallet.mocacota||clean.mocacota,color:pallet.color||clean.color,size:pallet.size||clean.size,parcels:pallet.parcels+1,units:pallet.units+clean.units,status:pallet.status==='pendiente'?'escaneado':pallet.status,operator:input.operator,updatedAt:now,version:pallet.version+1 };
   const movement:Movement = { id:crypto.randomUUID(),createdAt:now,updatedAt:now,deletedAt:null,version:1,palletId:pallet.id,type:'escaneo',parcels:1,reason:`Bulto ${clean.code}`,operator:input.operator,deviceId:deviceId() };
   await db.transaction('rw',[db.parcels,db.pallets,db.movements,db.operations],async()=>{
     await db.parcels.add(parcel); await db.pallets.put(updated); await db.movements.add(movement);
