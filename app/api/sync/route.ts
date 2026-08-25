@@ -3,6 +3,9 @@ import { ensureSchema, getD1 } from '../../../db/runtime';
 import type { EntityRow } from '../../../db/schema';
 
 export const dynamic = 'force-dynamic';
+const cors={'access-control-allow-origin':'https://ayyoub1616.github.io','access-control-allow-methods':'GET,POST,OPTIONS','access-control-allow-headers':'content-type,x-operator-name'};
+const json=(data:unknown,init?:ResponseInit)=>Response.json(data,{...init,headers:{...cors,...init?.headers}});
+export async function OPTIONS(){return new Response(null,{status:204,headers:cors})}
 
 const operationSchema = z.object({
   id: z.string().uuid(), entityId: z.string().uuid(), entityType: z.enum(['reception','pallet','parcel','location','movement']),
@@ -13,13 +16,13 @@ const operationSchema = z.object({
 export async function GET() {
   await ensureSchema();
   const rows = await getD1().prepare('SELECT * FROM entities ORDER BY updated_at ASC').all<EntityRow>();
-  return Response.json({ entities: rows.results.map((row) => ({ id: row.id, entityType: row.entity_type, data: JSON.parse(row.data_json), version: row.version, updatedAt: row.updated_at, deletedAt: row.deleted_at })) });
+  return json({ entities: rows.results.map((row) => ({ id: row.id, entityType: row.entity_type, data: JSON.parse(row.data_json), version: row.version, updatedAt: row.updated_at, deletedAt: row.deleted_at })) });
 }
 
 export async function POST(request: Request) {
   const operator=(request.headers.get('x-operator-name')||'operario').trim().slice(0,80);
   const body = z.object({ operations: z.array(operationSchema).max(200) }).safeParse(await request.json());
-  if (!body.success) return Response.json({ error: 'Lote de sincronización no válido.' }, { status: 400 });
+  if (!body.success) return json({ error: 'Lote de sincronización no válido.' }, { status: 400 });
   await ensureSchema();
   const db = getD1();
   const conflicts: string[] = [];
@@ -36,5 +39,5 @@ export async function POST(request: Request) {
         .bind(op.id,op.entityId,op.action,JSON.stringify(op.data),operator,op.deviceId,op.createdAt),
     ]);
   }
-  return Response.json({ accepted: body.data.operations.length - conflicts.length, conflicts });
+  return json({ accepted: body.data.operations.length - conflicts.length, conflicts });
 }

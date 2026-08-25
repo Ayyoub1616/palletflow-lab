@@ -1,5 +1,6 @@
 import { db } from './db';
 import type { EntityType, PendingOperation } from './types';
+import { apiUrl } from './api';
 
 const tables = { reception:db.receptions, pallet:db.pallets, parcel:db.parcels, location:db.locations, movement:db.movements } as const;
 
@@ -8,12 +9,12 @@ export async function syncNow(operator='operario') {
   const pending = await db.operations.orderBy('createdAt').limit(200).toArray();
   if (pending.length) {
     const upload=pending.map((item)=>{const copy:Partial<PendingOperation>={...item};delete copy.attempts;delete copy.lastError;return copy;});
-    const response=await fetch('/api/sync',{method:'POST',headers:{'content-type':'application/json','x-operator-name':operator},body:JSON.stringify({operations:upload})});
+    const response=await fetch(apiUrl('/api/sync'),{method:'POST',headers:{'content-type':'application/json','x-operator-name':operator},body:JSON.stringify({operations:upload})});
     if(!response.ok)throw new Error(((await response.json()) as {error?:string}).error||'No se pudo sincronizar.');
     const result=await response.json() as {accepted:number;conflicts:string[]};
     await db.operations.bulkDelete(pending.filter((op)=>!result.conflicts.includes(op.entityId)).map((op)=>op.id));
   }
-  const remote=await fetch('/api/sync');
+  const remote=await fetch(apiUrl('/api/sync'));
   if(!remote.ok)throw new Error(((await remote.json()) as {error?:string}).error||'No se pudieron traer los cambios.');
   const data=await remote.json() as {entities:Array<{id:string;entityType:EntityType;data:Record<string,unknown>;deletedAt:string|null}>};
   await db.transaction('rw',[db.receptions,db.pallets,db.parcels,db.locations,db.movements],async()=>{
@@ -25,12 +26,12 @@ export async function syncNow(operator='operario') {
 export async function uploadCloudBackup(operator:string){
   await syncNow(operator);
   const snapshot={receptions:await db.receptions.toArray(),pallets:await db.pallets.toArray(),parcels:await db.parcels.toArray(),locations:await db.locations.toArray(),movements:await db.movements.toArray()};
-  const response=await fetch('/api/backup',{method:'POST',headers:{'content-type':'application/json','x-operator-name':operator},body:JSON.stringify(snapshot)});
+  const response=await fetch(apiUrl('/api/backup'),{method:'POST',headers:{'content-type':'application/json','x-operator-name':operator},body:JSON.stringify(snapshot)});
   const body=await response.json() as {error?:string;createdAt?:string};if(!response.ok)throw new Error(body.error||'No se pudo subir la copia.');return body;
 }
 
 export async function downloadCloudBackup(){
-  const response=await fetch('/api/backup');const body=await response.json() as {error?:string;snapshot?:{receptions:never[];pallets:never[];parcels:never[];locations:never[];movements:never[]};createdAt?:string;operator?:string};if(!response.ok||!body.snapshot)throw new Error(body.error||'No se pudo bajar la copia.');
+  const response=await fetch(apiUrl('/api/backup'));const body=await response.json() as {error?:string;snapshot?:{receptions:never[];pallets:never[];parcels:never[];locations:never[];movements:never[]};createdAt?:string;operator?:string};if(!response.ok||!body.snapshot)throw new Error(body.error||'No se pudo bajar la copia.');
   const snapshot=body.snapshot;await db.transaction('rw',[db.receptions,db.pallets,db.parcels,db.locations,db.movements],async()=>{await Promise.all([db.receptions.bulkPut(snapshot.receptions),db.pallets.bulkPut(snapshot.pallets),db.parcels.bulkPut(snapshot.parcels),db.locations.bulkPut(snapshot.locations),db.movements.bulkPut(snapshot.movements)])});return {createdAt:body.createdAt,operator:body.operator};
 }
 

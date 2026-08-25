@@ -30,7 +30,7 @@ export default function Home(){
   useEffect(()=>{const on=()=>setOnline(true),off=()=>setOnline(false);addEventListener('online',on);addEventListener('offline',off);queueMicrotask(()=>void refresh());
     queueMicrotask(()=>{const savedName=localStorage.getItem('palletflow-operator-name');setProfile(savedName?localProfile(savedName):null);setAuthLoading(false)});
     if('serviceWorker'in navigator){
-      if(process.env.NODE_ENV==='production')navigator.serviceWorker.register('/sw.js').catch(()=>undefined);
+      if(import.meta.env.PROD)navigator.serviceWorker.register(`${import.meta.env.BASE_URL||'/'}sw.js`).catch(()=>undefined);
       else navigator.serviceWorker.getRegistrations().then((items)=>Promise.all(items.map((item)=>item.unregister()))).catch(()=>undefined);
     }
     return()=>{removeEventListener('online',on);removeEventListener('offline',off)};
