@@ -16,9 +16,14 @@ const statements = [
     payload_json TEXT NOT NULL, actor_user_id TEXT NOT NULL, device_id TEXT NOT NULL,
     created_at TEXT NOT NULL
   )`,
+  `CREATE TABLE IF NOT EXISTS cloud_backups (
+    id TEXT PRIMARY KEY, operator_name TEXT NOT NULL, data_json TEXT NOT NULL,
+    created_at TEXT NOT NULL
+  )`,
   `CREATE INDEX IF NOT EXISTS idx_profiles_status ON profiles(status)`,
   `CREATE INDEX IF NOT EXISTS idx_entities_type_updated ON entities(entity_type, updated_at)`,
   `CREATE INDEX IF NOT EXISTS idx_operations_created ON operations(created_at)`,
+  `CREATE INDEX IF NOT EXISTS idx_cloud_backups_created ON cloud_backups(created_at)`,
 ];
 
 let ready: Promise<void> | null = null;

@@ -18,8 +18,9 @@ PWA responsive para gestionar recepciones, palés, bultos, ubicaciones, movimien
 - Histórico camión → palé → caja, filtros por fechas y descarga del resultado filtrado.
 - CSV, Excel y copias JSON.
 - Funcionamiento offline con IndexedDB, cola idempotente y sincronización posterior.
-- Inicio de sesión seguro y perfiles con roles `operario`, `coordinador` y `manager`.
-- Panel de manager para crear perfiles, bloquear usuarios y asignar permisos por función.
+- Acceso rápido por nombre de operario, recordado en cada dispositivo.
+- `Ayyoub` obtiene el modo manager; los demás nombres reciben el modo operario sin controles destructivos.
+- Copias completas en la nube mediante botones separados para subir y bajar el trabajo.
 
 ## Arquitectura
 
@@ -49,7 +50,7 @@ El service worker guarda el shell de la aplicación tras la primera visita. Las 
 
 ## Usuarios y seguridad
 
-La aplicación no guarda contraseñas propias ni secretos en el frontend. El proveedor de identidad realiza el inicio de sesión y el backend recibe una identidad verificada. El primer usuario autenticado de una instalación nueva se convierte en manager; los siguientes quedan pendientes salvo que el manager haya creado previamente un perfil para su correo. Las decisiones de autorización se repiten en servidor.
+El acceso solicitado para esta versión es deliberadamente sencillo: sólo pide el nombre y no utiliza correo ni ChatGPT. `Ayyoub` activa el modo manager y cualquier otro nombre activa el modo operario. Esto reduce pasos en una PDA, pero no constituye autenticación segura: una persona que escriba `Ayyoub` obtendrá esos permisos. Para un despliegue real debe añadirse al menos un PIN de manager o un proveedor de identidad.
 
 Las entradas se validan con Zod; no se usa `innerHTML`; las exportaciones neutralizan fórmulas CSV/Excel; la restauración JSON se valida y descarga una copia previa. No almacenes datos empresariales reales en esta versión de laboratorio.
 

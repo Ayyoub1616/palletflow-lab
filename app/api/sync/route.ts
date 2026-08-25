@@ -1,5 +1,4 @@
 import { z } from 'zod';
-import { currentProfile } from '../_lib/access';
 import { ensureSchema, getD1 } from '../../../db/runtime';
 import type { EntityRow } from '../../../db/schema';
 
@@ -12,16 +11,13 @@ const operationSchema = z.object({
 });
 
 export async function GET() {
-  const profile = await currentProfile();
-  if (!profile || profile.status !== 'active') return Response.json({ error: 'Acceso pendiente o bloqueado.' }, { status: 403 });
   await ensureSchema();
   const rows = await getD1().prepare('SELECT * FROM entities ORDER BY updated_at ASC').all<EntityRow>();
   return Response.json({ entities: rows.results.map((row) => ({ id: row.id, entityType: row.entity_type, data: JSON.parse(row.data_json), version: row.version, updatedAt: row.updated_at, deletedAt: row.deleted_at })) });
 }
 
 export async function POST(request: Request) {
-  const profile = await currentProfile();
-  if (!profile || profile.status !== 'active') return Response.json({ error: 'Acceso pendiente o bloqueado.' }, { status: 403 });
+  const operator=(request.headers.get('x-operator-name')||'operario').trim().slice(0,80);
   const body = z.object({ operations: z.array(operationSchema).max(200) }).safeParse(await request.json());
   if (!body.success) return Response.json({ error: 'Lote de sincronización no válido.' }, { status: 400 });
   await ensureSchema();
@@ -37,7 +33,7 @@ export async function POST(request: Request) {
         ON CONFLICT(id) DO UPDATE SET entity_type=excluded.entity_type,data_json=excluded.data_json,version=excluded.version,updated_at=excluded.updated_at,deleted_at=excluded.deleted_at`)
         .bind(op.entityId,op.entityType,JSON.stringify(op.data),op.version,op.createdAt,op.action === 'delete' ? op.createdAt : null),
       db.prepare('INSERT INTO operations (id,entity_id,action,payload_json,actor_user_id,device_id,created_at) VALUES (?,?,?,?,?,?,?)')
-        .bind(op.id,op.entityId,op.action,JSON.stringify(op.data),profile.user_id,op.deviceId,op.createdAt),
+        .bind(op.id,op.entityId,op.action,JSON.stringify(op.data),operator,op.deviceId,op.createdAt),
     ]);
   }
   return Response.json({ accepted: body.data.operations.length - conflicts.length, conflicts });
