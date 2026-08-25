@@ -1,0 +1,93 @@
+import { db, deviceId } from './db';
+import type { BaseEntity, EntityType, Location, Movement, Pallet, Parcel, PendingOperation, Reception } from './types';
+import { receptionInputSchema, scanInputSchema } from './validation';
+
+const iso = () => new Date().toISOString();
+const record = (value: object) => value as unknown as Record<string, unknown>;
+
+function operation(entityType:EntityType, entity:BaseEntity):PendingOperation {
+  return { id:crypto.randomUUID(), entityId:entity.id, entityType, action:'upsert', data:record(entity), version:entity.version, deviceId:deviceId(), createdAt:iso(), attempts:0 };
+}
+
+export async function createReception(input:{reference:string;vehicle?:string;expectedPallets:number;notes:string},operator:string) {
+  const clean = receptionInputSchema.parse(input);
+  const now = iso();
+  const reception:Reception = { id:crypto.randomUUID(),createdAt:now,updatedAt:now,deletedAt:null,version:1,...clean,status:'descarga' };
+  const pallets:Pallet[] = Array.from({length:clean.expectedPallets},(_,index)=>({
+    id:crypto.randomUUID(),createdAt:now,updatedAt:now,deletedAt:null,version:1,code:`PAL-${clean.reference}-${String(index+1).padStart(3,'0')}`,
+    number:index+1,receptionId:reception.id,status:'pendiente',article:'',parcels:0,units:0,notes:'',operator,
+  }));
+  const movementRows:Movement[] = pallets.map((pallet)=>({ id:crypto.randomUUID(),createdAt:now,updatedAt:now,deletedAt:null,version:1,palletId:pallet.id,type:'creacion',reason:'Alta en recepción',operator,deviceId:deviceId() }));
+  await db.transaction('rw',[db.receptions,db.pallets,db.movements,db.operations],async()=>{
+    await db.receptions.add(reception); await db.pallets.bulkAdd(pallets); await db.movements.bulkAdd(movementRows);
+    await db.operations.bulkAdd([operation('reception',reception),...pallets.map((item)=>operation('pallet',item)),...movementRows.map((item)=>operation('movement',item))]);
+  });
+  return reception;
+}
+
+export async function scanParcel(input:{palletId:string;code:string;article:string;units:number;operator:string;acceptAnomaly?:boolean}) {
+  const clean = scanInputSchema.parse(input);
+  const duplicate = await db.parcels.where('code').equalsIgnoreCase(clean.code).first();
+  if (duplicate && !duplicate.voidedAt) throw new Error(`El bulto ${clean.code} ya está registrado.`);
+  const pallet = await db.pallets.get(input.palletId);
+  if (!pallet) throw new Error('No se encuentra el palé seleccionado.');
+  if (pallet.status === 'extraido') throw new Error('El palé ya está extraído y no admite lecturas.');
+  const anomalous = Boolean(pallet.article && pallet.article !== clean.article);
+  if (anomalous && !input.acceptAnomaly) throw new Error('ANOMALY:El artículo no coincide con las lecturas anteriores.');
+  const now = iso();
+  const parcel:Parcel = { id:crypto.randomUUID(),createdAt:now,updatedAt:now,deletedAt:null,version:1,code:clean.code,palletId:pallet.id,article:clean.article,units:clean.units,operator:input.operator,anomalous };
+  const updated:Pallet = { ...pallet,article:pallet.article||clean.article,parcels:pallet.parcels+1,units:pallet.units+clean.units,status:pallet.status==='pendiente'?'escaneado':pallet.status,operator:input.operator,updatedAt:now,version:pallet.version+1 };
+  const movement:Movement = { id:crypto.randomUUID(),createdAt:now,updatedAt:now,deletedAt:null,version:1,palletId:pallet.id,type:'escaneo',parcels:1,reason:`Bulto ${clean.code}`,operator:input.operator,deviceId:deviceId() };
+  await db.transaction('rw',[db.parcels,db.pallets,db.movements,db.operations],async()=>{
+    await db.parcels.add(parcel); await db.pallets.put(updated); await db.movements.add(movement);
+    await db.operations.bulkAdd([operation('parcel',parcel),operation('pallet',updated),operation('movement',movement)]);
+  });
+  return {parcel,pallet:updated};
+}
+
+export async function createLocation(input:{code:string;zone:string;aisle:string;module:string;level:string;slot:string;capacity:number;multiple:boolean}) {
+  const code = input.code.trim().toUpperCase();
+  if (!/^[A-Z0-9-]{3,30}$/.test(code)) throw new Error('El código de ubicación no es válido.');
+  if (await db.locations.where('code').equals(code).first()) throw new Error('La ubicación ya existe.');
+  const now=iso(); const location:Location={id:crypto.randomUUID(),createdAt:now,updatedAt:now,deletedAt:null,version:1,...input,code,status:'disponible'};
+  await db.transaction('rw',[db.locations,db.operations],async()=>{await db.locations.add(location);await db.operations.add(operation('location',location));});
+  return location;
+}
+
+export async function locatePallet(palletId:string,locationId:string,operator:string,reason='Ubicación confirmada') {
+  const [pallet,location]=await Promise.all([db.pallets.get(palletId),db.locations.get(locationId)]);
+  if(!pallet) throw new Error('Palé no encontrado.'); if(!location) throw new Error('Ubicación no encontrada.');
+  if(location.status==='bloqueada') throw new Error('La ubicación está bloqueada.');
+  if(location.status==='ocupada'&&!location.multiple&&pallet.locationId!==location.id) throw new Error('La ubicación ya está ocupada.');
+  const now=iso(); const previous=pallet.locationId;
+  const updatedPallet:Pallet={...pallet,locationId:location.id,status:'ubicado',locatedAt:now,updatedAt:now,version:pallet.version+1,operator};
+  const updatedLocation:Location={...location,status:'ocupada',updatedAt:now,version:location.version+1};
+  const movement:Movement={id:crypto.randomUUID(),createdAt:now,updatedAt:now,deletedAt:null,version:1,palletId:pallet.id,type:previous?'movimiento':'ubicacion',fromLocationId:previous,toLocationId:location.id,reason,operator,deviceId:deviceId()};
+  await db.transaction('rw',[db.pallets,db.locations,db.movements,db.operations],async()=>{
+    await db.pallets.put(updatedPallet);await db.locations.put(updatedLocation);await db.movements.add(movement);
+    if(previous&&previous!==location.id){const old=await db.locations.get(previous);if(old){const oldUpdated={...old,status:'disponible' as const,updatedAt:now,version:old.version+1};await db.locations.put(oldUpdated);await db.operations.add(operation('location',oldUpdated));}}
+    await db.operations.bulkAdd([operation('pallet',updatedPallet),operation('location',updatedLocation),operation('movement',movement)]);
+  });
+  return updatedPallet;
+}
+
+export async function extractPallet(palletId:string,parcelCount:number,reason:string,operator:string) {
+  const pallet=await db.pallets.get(palletId);if(!pallet)throw new Error('Palé no encontrado.');
+  if(parcelCount<1||parcelCount>pallet.parcels)throw new Error('La cantidad supera los bultos disponibles.');
+  if(!reason.trim())throw new Error('Indica el motivo de la extracción.');
+  const now=iso();const full=parcelCount===pallet.parcels;const unitsRemoved=full?pallet.units:Math.round((pallet.units/pallet.parcels)*parcelCount);
+  const updated:Pallet={...pallet,parcels:pallet.parcels-parcelCount,units:Math.max(0,pallet.units-unitsRemoved),status:full?'extraido':pallet.status,extractedAt:full?now:pallet.extractedAt,locationId:full?undefined:pallet.locationId,updatedAt:now,version:pallet.version+1,operator};
+  const movement:Movement={id:crypto.randomUUID(),createdAt:now,updatedAt:now,deletedAt:null,version:1,palletId:pallet.id,type:'extraccion',fromLocationId:pallet.locationId,parcels:parcelCount,reason:reason.trim(),operator,deviceId:deviceId()};
+  await db.transaction('rw',[db.pallets,db.locations,db.movements,db.operations],async()=>{
+    await db.pallets.put(updated);await db.movements.add(movement);
+    if(full&&pallet.locationId){const location=await db.locations.get(pallet.locationId);if(location){const free={...location,status:'disponible' as const,updatedAt:now,version:location.version+1};await db.locations.put(free);await db.operations.add(operation('location',free));}}
+    await db.operations.bulkAdd([operation('pallet',updated),operation('movement',movement)]);
+  });
+  return updated;
+}
+
+export async function closeReception(id:string) {
+  const item=await db.receptions.get(id);if(!item)throw new Error('Recepción no encontrada.');
+  const updated={...item,status:'cerrada' as const,updatedAt:iso(),version:item.version+1};
+  await db.transaction('rw',[db.receptions,db.operations],async()=>{await db.receptions.put(updated);await db.operations.add(operation('reception',updated));});
+}

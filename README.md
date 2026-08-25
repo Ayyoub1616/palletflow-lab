@@ -1,0 +1,72 @@
+# PalletFlow Lab
+
+> **ENTORNO DE PRUEBAS · NO USAR CON DATOS REALES**
+
+PWA responsive para gestionar recepciones, palés, bultos, ubicaciones, movimientos y extracciones. Está pensada primero para PDA y móvil, sin perder una vista de escritorio clara. Todo el contenido de demostración es ficticio.
+
+## Funciones
+
+- Panel operativo con indicadores y accesos rápidos.
+- Recepciones con creación automática de palés y cierre controlado.
+- Escaneo por lector-teclado, entrada manual o captura de cámara.
+- Prevención de duplicados, validación y confirmación de anomalías.
+- Maestro de ubicaciones y flujo guiado palé → hueco.
+- Extracciones completas o parciales e histórico inalterable.
+- Inventario filtrable, etiquetas QR, CSV, Excel y copias JSON.
+- Funcionamiento offline con IndexedDB, cola idempotente y sincronización posterior.
+- Inicio de sesión seguro y perfiles con roles `operario`, `coordinador` y `manager`.
+- Panel de manager para crear perfiles, bloquear usuarios y asignar permisos por función.
+
+## Arquitectura
+
+La interfaz React se ejecuta como PWA. Dexie/IndexedDB conserva el estado operativo inmediato de cada dispositivo. La API valida la identidad recibida del proveedor de acceso, aplica permisos y sincroniza entidades con una base D1 compartida. Cada entidad y operación tiene UUID, versión y marcas temporales. Consulta [docs/architecture.md](docs/architecture.md).
+
+## Desarrollo
+
+Requiere Node 22 y pnpm.
+
+```bash
+pnpm install
+pnpm run dev
+```
+
+Verificaciones:
+
+```bash
+pnpm run typecheck
+pnpm run lint
+pnpm run test
+pnpm run build
+```
+
+## Funcionamiento offline
+
+El service worker guarda el shell de la aplicación tras la primera visita. Las operaciones se escriben inmediatamente en IndexedDB y se añaden a una cola local. Al recuperar conexión, `Sincronizar` envía operaciones idempotentes y descarga cambios remotos. No se afirma sincronización en tiempo real: los cambios se incorporan al sincronizar.
+
+## Usuarios y seguridad
+
+La aplicación no guarda contraseñas propias ni secretos en el frontend. El proveedor de identidad realiza el inicio de sesión y el backend recibe una identidad verificada. El primer usuario autenticado de una instalación nueva se convierte en manager; los siguientes quedan pendientes salvo que el manager haya creado previamente un perfil para su correo. Las decisiones de autorización se repiten en servidor.
+
+Las entradas se validan con Zod; no se usa `innerHTML`; las exportaciones neutralizan fórmulas CSV/Excel; la restauración JSON se valida y descarga una copia previa. No almacenes datos empresariales reales en esta versión de laboratorio.
+
+## Copias y restauración
+
+En `Datos` se puede descargar un JSON completo. Antes de restaurar otra copia, la aplicación descarga automáticamente una copia del estado actual. Solo acepta el formato y la versión esperados.
+
+## Datos ficticios
+
+`Cargar demostración` añade recepciones, palés, bultos, ubicaciones y movimientos simulados, todos marcados como demo. `Borrar demostración` elimina únicamente esos registros.
+
+## Despliegue
+
+El proyecto usa Sites porque el control de usuarios y la base compartida necesitan ejecución de servidor; GitHub Pages por sí solo solo admite contenido estático y no puede proteger estas operaciones. El código fuente puede mantenerse en GitHub y la aplicación se publica con Sites.
+
+## Limitaciones
+
+- La lectura de cámara depende de las capacidades y permisos del navegador; siempre existe entrada manual.
+- La sincronización es explícita, no en tiempo real.
+- No se implementa reapertura de recepciones cerradas.
+- No existe una integración con ERP/WMS externo.
+- Es un entorno de pruebas, no una instalación productiva certificada.
+
+No se incluye licencia abierta hasta que el propietario elija una.
